@@ -2,6 +2,16 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.23] - 2026-12-04
+
+### Fixed
+
+- **Cordis 4 下整个 Git 面板宿主侧不激活**：`apply()` 里直接读 `ctx.messageGateway` 会抛
+  `cannot get property "messageGateway" without inject`，插件 fiber 初始化失败，
+  `/git-panel/*` 全部路由不再注册 → 右栏「Git 变更对比」空白并显示「内部错误」。
+  改为 `ctx.get('messageGateway')` 惰性解析（可选依赖），消息网关未装时
+  `ai-commit-message` 仍按原样返回 `gateway-unavailable`。
+
 ## [0.1.22] - 2026-11-23
 
 ### Added

@@ -64,7 +64,7 @@ function cleanCommitMessage(text: string): string {
   return line.replace(/^[-*•]\s*/, '').slice(0, 120)
 }
 
-function route(service: GitService, gateway?: AiGateway) {
+function route(service: GitService, gateway?: () => AiGateway | undefined) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://dsh')
     const path = url.pathname
@@ -150,7 +150,8 @@ function route(service: GitService, gateway?: AiGateway) {
           return
         }
         case '/git-panel/ai-commit-message': {
-          if (gateway === undefined) {
+          const gw = gateway?.()
+          if (gw === undefined) {
             json(res, { ok: false, error: { code: 'gateway-unavailable', message: 'message-gateway plugin not installed' } }, 400)
             return
           }
@@ -167,7 +168,7 @@ function route(service: GitService, gateway?: AiGateway) {
             '',
             summary.text ?? '',
           ].join('\n')
-          const answer = await gateway.ask(prompt, 60_000)
+          const answer = await gw.ask(prompt, 60_000)
           const message = cleanCommitMessage(answer.reply)
           if (!answer.ok || message === '') {
             json(res, { ok: false, error: { code: 'ai-failed', message: answer.reply || 'AI returned no commit message' } }, 400)
@@ -333,6 +334,6 @@ function route(service: GitService, gateway?: AiGateway) {
 }
 
 /** 注册 /git-panel 各路由。 */
-export function registerGitPanelRoutes(ctx: Context, service: GitService, gateway?: AiGateway): () => void {
+export function registerGitPanelRoutes(ctx: Context, service: GitService, gateway?: () => AiGateway | undefined): () => void {
   return ctx.webServer.register({ kind: 'prefix', path: '/git-panel', handler: route(service, gateway) })
 }
