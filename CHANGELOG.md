@@ -2,6 +2,11 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.25] - 2026-12-16
+
+### Fixed
+- 修复 0.1.24 的 npm 包内 `lib/` 客户端产物未重新构建（仍是 0.1.23 的旧代码），导致装 0.1.24 看不到自动生成提交信息、批量暂存、术语改名与绝对路径修复等更新。本版重新构建发布；0.1.24 已被 npm deprecate，请升级到 0.1.25。
+
 ## [0.1.24] - 2026-12-16
 
 ### Fixed
