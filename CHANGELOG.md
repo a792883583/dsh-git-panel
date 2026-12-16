@@ -2,6 +2,17 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.26] - 2026-12-16
+
+### Added
+
+- **完整测试套件接线**：`npm test` 之前只跑 1 个 host 测试；现在跑 10 个测试脚本 + 构建产物冒烟，共 176 项断言。新增 diff 算法、提交图 lane 布局、GitStatusCache（TTL / 并发去重 / 通知）、三语 i18n 一致性的单元测试；README 三语新增「开发与测试」章节。
+- 新增 `.github/workflows/test.yml`（Node 22：npm ci → typecheck → npm test）。
+
+### Fixed
+
+- 修正 `graph.ts` 的行索引注释：`row 0` 实际是最旧提交（顶部），最新提交在底部。
+
 ## [0.1.25] - 2026-12-16
 
 ### Fixed

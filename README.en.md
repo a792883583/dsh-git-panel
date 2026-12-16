@@ -106,6 +106,19 @@ Restart `dsh web`, open a project session bound to a git repository, then open t
 
 > For local development, install via a link instead: `dsh plugin --profile web add link:/path/to/dsh-git-panel`. After editing source, run `npm run build` and refresh the page to see changes.
 
+## Development & tests
+
+The whole suite is offline (Node 22 only, no DSH runtime needed):
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+`npm test` creates a throwaway git repo in `/tmp/gitpanel-test` (bare remote + diverged branches) and runs: host service end-to-end (branches / commit / pull / push / stash, etc.), absolute-path files, batch staging, commit-message generation, status summary, untracked directories, diff algorithm, graph layout, status cache, trilingual i18n parity and a bundle smoke test (176 assertions in total). Tests only write to `/tmp`; they never touch your repository or `~/.dsh`. CI: `.github/workflows/test.yml`.
+
+
 ## Feedback
 
 Found a bug or have a feature request? Open an issue on [GitHub Issues](https://github.com/a792883583/dsh-git-panel/issues) — your feedback helps us make the plugin better.

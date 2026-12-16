@@ -3,7 +3,7 @@
 import type { GraphCommit } from '../core/types.ts'
 
 export interface LayoutCommit extends GraphCommit {
-  /** 行索引，0 = 最新（顶部）。 */
+  /** 行索引，0 = 最旧（顶部）；最新在底部。 */
   row: number
   /** lane 索引（从 0 开始）。 */
   lane: number

@@ -109,6 +109,19 @@ dsh plugin --profile web add dsh-git-panel
 
 > 本地开发时可用 `dsh plugin --profile web add link:/path/to/dsh-git-panel` 以链接方式安装，修改源码后 `npm run build` 并刷新页面即可生效。
 
+## 开发与测试
+
+全部测试离线可跑（只需 Node 22，无需 DSH 运行时）：
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+`npm test` 在 `/tmp/gitpanel-test` 建一个临时 git 仓库（含裸远程与分叉分支），依次跑：host 服务端到端（分支 / 提交 / 拉取 / 推送 / 储藏等）、绝对路径文件、批量暂存、提交信息生成、状态摘要、未跟踪目录展开、diff 算法、图谱布局、状态缓存、三语文案一致性与构建产物冒烟（共 176 项断言）。测试只写 `/tmp`，不会碰你的仓库或 `~/.dsh`。CI：`.github/workflows/test.yml`。
+
+
 ## 反馈
 
 使用中遇到问题或有功能建议？欢迎到 [GitHub Issues](https://github.com/a792883583/dsh-git-panel/issues) 反馈，帮助我们把插件做得更好。

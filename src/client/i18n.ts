@@ -11,7 +11,7 @@ export type Lang = 'zh' | 'en' | 'es'
 
 type Dict = Record<string, string>
 
-const DICTS: Record<Lang, Dict> = {
+export const DICTS: Record<Lang, Dict> = {
   zh: {
     'guide.gitDescription': '管理分支与提交，处理代码冲突',
     'panel.cancelOp': '取消当前操作',

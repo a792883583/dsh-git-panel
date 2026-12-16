@@ -1,6 +1,6 @@
 {
   "name": "dsh-git-panel",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "DSH web GUI git panel: branch management, commit graph, VS Code-style side-by-side diff with merge-conflict resolution, and workspace file-tree change badges.",
   "license": "MIT",
   "author": "Jaden Tang <jaden.tang@sjfood.com>",
@@ -60,7 +60,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "bash scripts/test-e2e.sh"
+    "test": "bash scripts/test-all.sh"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-client-locale": ">=0.1.0-rc.6 <0.3.0",
