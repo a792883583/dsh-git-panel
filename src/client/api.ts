@@ -95,6 +95,11 @@ export class GitPanelApi {
     return post<FileStatusView>('/git-panel/file-status', { path })
   }
 
+  /** 单个文件的 porcelain 状态码（file 可为工作区外的绝对路径）；无改动时为 null。 */
+  fileCode(path: string, file: string) {
+    return post<string | null>('/git-panel/file-code', { path, file })
+  }
+
   /** 读取工作区文件当前内容。 */
   readFile(path: string, file: string) {
     return post<WorkspaceFileRead>('/git-panel/read-file', { path, file })

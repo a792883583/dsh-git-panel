@@ -245,10 +245,10 @@ export function GitDiffView(props: GitDiffViewProps): React.ReactElement {
     setLoading(true)
     setError(null)
     try {
-      const [headResult, workResult, statusResult] = await Promise.all([
+      const [headResult, workResult, codeResult] = await Promise.all([
         api.showHead(cwd, file),
         api.readFile(cwd, file),
-        api.fileStatus(cwd),
+        api.fileCode(cwd, file),
       ])
       const headOk = headResult.ok && headResult.value.ok
       setHead(headOk ? headResult.value.output : '')
@@ -262,9 +262,8 @@ export function GitDiffView(props: GitDiffViewProps): React.ReactElement {
         setWorking('')
         setError(workResult.ok ? tError(workResult.value.error?.code, workResult.value.error?.message ?? t('diff.loadFailed')) : tError(workResult.error.code, workResult.error.message))
       }
-      if (statusResult.ok) {
-        const entry = statusResult.value.entries.find((candidate) => candidate.path === file)
-        setStatus(entry === undefined ? undefined : statusLetter(entry.code))
+      if (codeResult.ok) {
+        setStatus(codeResult.value === null ? undefined : statusLetter(codeResult.value))
       } else {
         setStatus(undefined)
       }

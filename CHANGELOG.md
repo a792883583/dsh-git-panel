@@ -5,6 +5,7 @@
 ## [0.1.24] - 2026-12-16
 
 ### Fixed
+- **文档预览打开工作区外文件时，Git 变更对比报「非法文件路径」**：文档地址可能带绝对路径（`dsh-resource://file/session/<id>//abs/path`），原先把它当工作区相对路径校验而拒绝。现在 file 级操作（读取、HEAD 版本、diff、暂存、保存、状态）遇到绝对路径时按所在 git 仓库的 toplevel 解析——与官方 `workspace-files` 一样允许工作区外文件；相对路径仍受工作区门禁约束。新增 `scripts/test-absolute-path.ts` 回归自检。
 - **变更列表把整个未跟踪目录显示成一行**（上游既有缺陷，非本次引入）：
   - 根因：插件里有**两条** git status 路径，参数不一致——`status()`（面板变更列表 +
     状态栏）用的是 `git status --porcelain`，而 git 默认的 `--untracked-files=normal`

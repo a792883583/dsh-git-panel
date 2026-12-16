@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process'
 import { readFile as readBytes, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, relative as relativePath, resolve as resolvePath, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative as relativePath, resolve as resolvePath, sep } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-subprocess'
@@ -416,14 +416,38 @@ export class GitService {
     return { ok: true, output, mergeMsg }
   }
 
+
+  /**
+   * 解析 file 参数：相对路径仍受工作区门禁约束；文档预览传来的绝对路径可以位于工作区外，
+   * 与官方 workspace-files 的口径一致——按其所在 git 仓库的 toplevel 运行 git。
+   */
+  private async fileTarget(path: string, file: string): Promise<{ root: string; name: string }> {
+    const raw = file.trim()
+    if (isAbsolute(raw) || /^[a-zA-Z]:[\\/]/u.test(raw)) {
+      let absolute = resolvePath(raw)
+      try { absolute = await realpath(absolute) } catch {}
+      let probe = dirname(absolute)
+      try {
+        if ((await stat(absolute)).isDirectory()) probe = absolute
+      } catch {}
+      const run = await this.runner.run(['rev-parse', '--show-toplevel'], probe)
+      const root = run.exitCode === 0 && run.stdout.trim() !== '' ? run.stdout.trim() : probe
+      return { root, name: relativePath(root, absolute).split(sep).join('/') }
+    }
+    const canonical = await this.requireWorkspace(path)
+    const invalid: GitError = { code: 'invalid-file', message: '非法文件路径' }
+    if (!safeRelative(raw)) throw Object.assign(new Error(invalid.message), { gitError: invalid })
+    const absolute = resolvePath(canonical, raw)
+    if (!inside(canonical, absolute)) {
+      throw Object.assign(new Error('文件位于工作区外'), { gitError: { code: 'outside-workspace', message: '文件位于工作区外' } })
+    }
+    return { root: canonical, name: raw }
+  }
+
   /** 单个文件暂存（git add -- <file>）。 */
   async stageFile(path: string, file: string): Promise<OpResult> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (name === '' || name.startsWith('/') || name === '..' || name.includes('/../')) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const run = await this.runner.run(['add', '--', name], canonical)
+    const { root, name } = await this.fileTarget(path, file)
+    const run = await this.runner.run(['add', '--', name], root)
     if (run.exitCode !== 0) {
       return { ok: false, output: run.stdout, error: { code: 'stage-failed', message: run.stderr.trim() || 'git add failed' } }
     }
@@ -432,12 +456,8 @@ export class GitService {
 
   /** 取消单个文件暂存（git reset HEAD -- <file> 或 git restore --staged -- <file>）。 */
   async unstageFile(path: string, file: string): Promise<OpResult> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (name === '' || name.startsWith('/') || name === '..' || name.includes('/../')) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const run = await this.runner.run(['reset', 'HEAD', '--', name], canonical)
+    const { root, name } = await this.fileTarget(path, file)
+    const run = await this.runner.run(['reset', 'HEAD', '--', name], root)
     if (run.exitCode !== 0) {
       return { ok: false, output: run.stdout, error: { code: 'unstage-failed', message: run.stderr.trim() || 'git reset failed' } }
     }
@@ -446,13 +466,9 @@ export class GitService {
 
   /** 放弃工作区未暂存修改（git checkout -- <file> 或 git clean for untracked）。 */
   async discardFile(path: string, file: string, untracked: boolean): Promise<OpResult> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (name === '' || name.startsWith('/') || name === '..' || name.includes('/../')) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
+    const { root, name } = await this.fileTarget(path, file)
     const argv = untracked ? ['clean', '-fd', '--', name] : ['checkout', '--', name]
-    const run = await this.runner.run(argv, canonical)
+    const run = await this.runner.run(argv, root)
     if (run.exitCode !== 0) {
       return { ok: false, output: run.stdout, error: { code: 'discard-failed', message: run.stderr.trim() || 'discard failed' } }
     }
@@ -461,12 +477,8 @@ export class GitService {
 
   /** 单个文件的变更 diff（已暂存 + 未暂存，git diff HEAD -- <file>）。 */
   async diffFile(path: string, file: string): Promise<{ ok: boolean; output: string; error?: { code: string; message: string } }> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (name === '' || name.startsWith('/') || name === '..' || name.includes('/../')) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const run = await this.runner.run(['diff', 'HEAD', '--', name], canonical)
+    const { root, name } = await this.fileTarget(path, file)
+    const run = await this.runner.run(['diff', 'HEAD', '--', name], root)
     if (run.exitCode !== 0) {
       return { ok: false, output: '', error: { code: 'diff-failed', message: run.stderr.trim() || 'git diff failed' } }
     }
@@ -512,16 +524,9 @@ export class GitService {
   }
 
   async showHead(path: string, file: string): Promise<{ ok: boolean; output: string; error?: { code: string; message: string } }> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (!safeRelative(name)) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const toplevel = await this.repoRoot(canonical)
-    const absolute = resolvePath(canonical, name)
-    if (!inside(canonical, absolute)) {
-      return { ok: false, output: '', error: { code: 'outside-workspace', message: '文件位于工作区外' } }
-    }
+    const { root, name } = await this.fileTarget(path, file)
+    const toplevel = await this.repoRoot(root)
+    const absolute = resolvePath(root, name)
     const tracked = relativePath(toplevel, absolute).split(sep).join('/')
     const run = await this.runner.run(['show', `HEAD:${tracked}`], toplevel)
     if (run.exitCode !== 0) {
@@ -532,15 +537,8 @@ export class GitService {
 
   /** 读取工作区文件的当前内容（UTF-8）；二进制与超限文件只回报元数据。 */
   async readFile(path: string, file: string): Promise<WorkspaceFileRead> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (!safeRelative(name)) {
-      return { ok: false, text: '', bytes: 0, binary: false, truncated: false, error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const absolute = resolvePath(canonical, name)
-    if (!inside(canonical, absolute)) {
-      return { ok: false, text: '', bytes: 0, binary: false, truncated: false, error: { code: 'outside-workspace', message: '文件位于工作区外' } }
-    }
+    const { root, name } = await this.fileTarget(path, file)
+    const absolute = resolvePath(root, name)
     try {
       const info = await stat(absolute)
       if (info.isDirectory()) {
@@ -574,15 +572,8 @@ export class GitService {
 
   /** 保存文件内容（冲突解决或编辑回写）。 */
   async saveFile(path: string, file: string, content: string): Promise<OpResult> {
-    const canonical = await this.requireWorkspace(path)
-    const name = file.trim()
-    if (!safeRelative(name)) {
-      return { ok: false, output: '', error: { code: 'invalid-file', message: '非法文件路径' } }
-    }
-    const absolute = resolvePath(canonical, name)
-    if (!inside(canonical, absolute)) {
-      return { ok: false, output: '', error: { code: 'outside-workspace', message: '文件位于工作区外' } }
-    }
+    const { root, name } = await this.fileTarget(path, file)
+    const absolute = resolvePath(root, name)
     try {
       const { writeFile } = await import('node:fs/promises')
       await writeFile(absolute, content, 'utf8')
@@ -623,6 +614,21 @@ export class GitService {
       ok: true,
       value: { workspace: canonical, toplevel, entries },
     }
+  }
+
+  /** 单个文件的 porcelain 状态码（file 可为工作区外的绝对路径）；无改动时为 null。 */
+  async fileCode(path: string, file: string): Promise<{ ok: boolean; value?: string | null; error?: GitError }> {
+    const target = await this.fileTarget(path, file)
+    const toplevel = await this.repoRoot(target.root)
+    const absolute = resolvePath(target.root, target.name)
+    const tracked = relativePath(toplevel, absolute).split(sep).join('/')
+    const run = await this.runner.run(['status', '--porcelain', '-z', '--untracked-files=all', '--', tracked], toplevel)
+    if (run.exitCode !== 0) {
+      return { ok: false, error: { code: 'status-failed', message: run.stderr.trim() || 'git status failed' } }
+    }
+    const entry = run.stdout.split('\u0000')[0]
+    if (entry === undefined || entry.length < 4) return { ok: true, value: null }
+    return { ok: true, value: entry.slice(0, 2) }
   }
 
   /** 仓库根：非 git 目录回退到工作区根本身。 */
