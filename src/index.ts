@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { GitService, subprocessRunner, type WorkspaceGate } from './host/git-service.ts'
-import { registerGitPanelRoutes, type AiGateway } from './host/routes.ts'
+import { registerGitPanelRoutes } from './host/routes.ts'
 
 /** 所需服务：路由注册表、托管子进程接缝和 workspace 注册表。 */
 export const inject = ['webServer', 'subprocess', 'workspaceRegistry']
@@ -37,10 +37,7 @@ function createWorkspaceGate(ctx: Context): WorkspaceGate {
 /** 挂载 git 服务及其路由。 */
 export function apply(ctx: Context): void {
   const service = new GitService(subprocessRunner(ctx), createWorkspaceGate(ctx))
-  ctx.effect(() => {
-    // messageGateway 是可选依赖且可能后加载：用 ctx.get 惰性解析，直接访问 ctx 属性会被 cordis 的 inject 守卫拦下。
-    return registerGitPanelRoutes(ctx, service, () => ctx.get('messageGateway') as AiGateway | undefined)
-  }, 'dsh-git-panel: /git-panel routes')
+  ctx.effect(() => registerGitPanelRoutes(ctx, service), 'dsh-git-panel: /git-panel routes')
 }
 
 /** Cordis 插件入口——命名导出与默认导出并存，确保加载器总能解析到。 */
