@@ -1,0 +1,202 @@
+/**
+ * 给模型用的只读 Git 查询工具：状态快照 + 单文件 diff。
+ * 写操作仍只能由 Git 面板 UI 或用户授权的命令行完成，这些工具不执行任何变更。
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import type { GitService } from './git-service.ts'
+
+interface ToolRegistryLike {
+  register(tool: unknown): unknown
+}
+
+interface SystemPromptLike {
+  section(definition: { name: string; order: number; text: string }): unknown
+  getSectionOrder?(name: string): number
+}
+
+interface ToolContent {
+  type: 'text'
+  text: string
+}
+
+interface ToolDefinition {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+  output: {
+    schema: Record<string, unknown>
+    render: (args: Record<string, unknown>, value: unknown) => ToolContent[]
+  }
+  execute: (args: Record<string, unknown>) => Promise<unknown>
+}
+
+const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
+const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
+const DEFAULT_DIFF_CHARS = 12000
+const MIN_DIFF_CHARS = 500
+const MAX_DIFF_CHARS = 40000
+const MAX_STATUS_FILES = 100
+
+export const GIT_TOOL_GUIDANCE = [
+  '## dsh-git-panel（Git 面板）',
+  '本机已安装 dsh-git-panel 插件，右侧栏的 Git 标签与分支胶囊由它提供。',
+  '用户问「现在改了哪些文件」「当前分支领先/落后多少」「这个文件的 git diff」时，优先使用只读工具：',
+  '- git_panel_status({ path })：返回仓库名、当前分支、ahead/behind、按状态统计的变更文件（最多列出 100 个，其余有 truncatedFiles 标记）。',
+  '- git_panel_diff({ path, file, maxChars? })：返回单个已跟踪文件相对 HEAD 的 diff（含暂存与未暂存）；file 必须是工作区内相对路径。',
+  'path 必须是 DSH 已注册工作区的绝对路径；两个工具都只读，绝不 stage / commit / push / 切换分支。需要写操作请使用 Git 面板或经用户授权的常规命令。',
+].join('\n')
+
+function render(_args: Record<string, unknown>, value: unknown): ToolContent[] {
+  return [{ type: 'text', text: JSON.stringify(value) }]
+}
+
+function textArg(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} must be a non-empty string`)
+  return value.trim()
+}
+
+function clampDiffChars(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DIFF_CHARS
+  return Math.max(MIN_DIFF_CHARS, Math.min(MAX_DIFF_CHARS, Math.floor(value)))
+}
+
+/** 仅允许工作区相对路径，拒绝绝对路径与 `..`（GitService 还会再校验一次）。 */
+export function safeRelativeFile(file: string): boolean {
+  const trimmed = file.trim()
+  if (trimmed === '' || trimmed.includes('\u0000')) return false
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[A-Za-z]:/.test(trimmed)) return false
+  return !trimmed.split(/[\\/]+/).includes('..')
+}
+
+/** 解析 porcelain 行（XY + 空格 + path），返回结构化状态。 */
+export interface GitPorcelainEntry {
+  path: string
+  code: string
+  staged: boolean
+  unstaged: boolean
+  untracked: boolean
+  conflicted: boolean
+}
+
+export function parsePorcelain(output: string): GitPorcelainEntry[] {
+  return output.split('\n')
+    .filter((line) => line.length >= 3)
+    .map((line) => {
+      const code = line.slice(0, 2)
+      return {
+        path: line.slice(3),
+        code,
+        staged: code[0] !== ' ' && code[0] !== '?',
+        unstaged: code[1] !== ' ' && code[1] !== '?',
+        untracked: code === '??',
+        conflicted: CONFLICT_CODES.has(code),
+      }
+    })
+}
+
+/** 只读状态快照：分支/上游计数 + porch 文件清单（最多 100 条）。 */
+export async function gitStatusSnapshot(service: GitService, path: string): Promise<Record<string, unknown>> {
+  const workspace = textArg(path, 'path')
+  const [status, branches] = await Promise.all([service.status(workspace), service.branches(workspace)])
+  if (!status.ok) throw new Error(status.error?.message ?? 'git status failed')
+  const files = parsePorcelain(status.output)
+  const local = branches.local.find((branch) => branch.current === true)
+  return {
+    repo: branches.repo,
+    branch: branches.current,
+    detached: branches.current === '',
+    ahead: local?.ahead ?? null,
+    behind: local?.behind ?? null,
+    clean: files.length === 0,
+    mergeMessage: status.mergeMsg ?? '',
+    totalFiles: files.length,
+    truncatedFiles: files.length > MAX_STATUS_FILES,
+    counts: {
+      staged: files.filter((file) => file.staged).length,
+      unstaged: files.filter((file) => file.unstaged).length,
+      untracked: files.filter((file) => file.untracked).length,
+      conflicted: files.filter((file) => file.conflicted).length,
+    },
+    files: files.slice(0, MAX_STATUS_FILES),
+  }
+}
+
+/** 只读单文件 diff（git diff HEAD -- file），有长度上限，空结果给出说明。 */
+export async function gitFileDiff(service: GitService, path: string, file: string, maxChars: unknown): Promise<Record<string, unknown>> {
+  const workspace = textArg(path, 'path')
+  const relative = textArg(file, 'file')
+  if (!safeRelativeFile(relative)) throw new Error('file must be a workspace-relative path without .. or an absolute prefix')
+  const limit = clampDiffChars(maxChars)
+  const result = await service.diffFile(workspace, relative)
+  if (!result.ok) throw new Error(result.error?.message ?? 'git diff failed')
+  const totalChars = result.output.length
+  let note: string | undefined
+  if (totalChars === 0) {
+    const status = await service.fileStatus(workspace)
+    const code = status.ok ? status.value?.entries.find((entry) => entry.path === relative)?.code : undefined
+    note = code === '??' ? 'Untracked file: git diff HEAD has no content; read it with the file tools instead.' : 'No tracked changes against HEAD.'
+  }
+  const truncated = totalChars > limit
+  return {
+    file: relative,
+    diff: truncated ? result.output.slice(0, limit) : result.output,
+    totalChars,
+    truncated,
+    ...(note === undefined ? {} : { note }),
+  }
+}
+
+/** 注册只读 git_panel_* 工具；tools 服务缺失时安全跳过（旧 DSH 也能加载）。 */
+export function registerGitPanelTools(ctx: Context, service: GitService): () => void {
+  const tools = ctx.get('tools') as ToolRegistryLike | undefined
+  if (tools === undefined || typeof tools.register !== 'function') {
+    console.warn('[dsh-git-panel] tools service unavailable; AI tools not registered')
+    return () => {}
+  }
+  const disposers: Array<unknown> = []
+  const systemPrompt = ctx.get('systemPrompt') as SystemPromptLike | undefined
+  if (systemPrompt !== undefined && typeof systemPrompt.section === 'function') {
+    const base = typeof systemPrompt.getSectionOrder === 'function' ? systemPrompt.getSectionOrder('TOOL_SCHEDULE') : 2500
+    disposers.push(systemPrompt.section({ name: 'tool:git-panel', order: typeof base === 'number' ? base : 2500, text: GIT_TOOL_GUIDANCE }))
+  }
+  const defs: ToolDefinition[] = [
+    {
+      name: 'git_panel_status',
+      description: 'Read-only Git snapshot for a registered DSH workspace via dsh-git-panel: repo name, current branch, ahead/behind counts, conflicts and changed files (porcelain status, up to 100 files). Use it when the user asks what changed, which branch they are on, or whether the branch is ahead/behind; never modifies the repo.',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: 'Absolute path of a DSH-registered workspace.' } },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      output: { schema: OUTPUT_SCHEMA, render },
+      execute: (args) => gitStatusSnapshot(service, textArg(args.path, 'path')),
+    },
+    {
+      name: 'git_panel_diff',
+      description: 'Read-only git diff for one tracked file in a registered DSH workspace (git diff HEAD, covering staged and unstaged changes), capped by maxChars. file must be workspace-relative. Use for reviewing a change before editing; does not stage, commit, push, or checkout.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Absolute path of a DSH-registered workspace.' },
+          file: { type: 'string', description: 'Workspace-relative path of one tracked file (no absolute prefix or ..).' },
+          maxChars: { type: 'number', description: 'Maximum diff characters to return (500–40000, default 12000).' },
+        },
+        required: ['path', 'file'],
+        additionalProperties: false,
+      },
+      output: { schema: OUTPUT_SCHEMA, render },
+      execute: (args) => gitFileDiff(service, textArg(args.path, 'path'), textArg(args.file, 'file'), args.maxChars),
+    },
+  ]
+  for (const def of defs) {
+    const disposer = tools.register(def)
+    if (typeof disposer === 'function') disposers.push(disposer)
+  }
+  console.log('[dsh-git-panel] registered AI tools: ' + defs.map((def) => def.name).join(', '))
+  return () => {
+    for (const disposer of disposers) {
+      try { (disposer as () => void)() } catch { /* 忽略清理失败 */ }
+    }
+  }
+}

@@ -6,6 +6,7 @@ A Git panel plugin for the DSH Web GUI: branch management (switch / pull / fetch
 
 ## Features
 
+- **Read-only AI tools (new in v0.1.27)**: register model-visible `git_panel_status` and `git_panel_diff` with system-prompt guidance. The first returns branch, ahead/behind, staged/unstaged/untracked/conflicted counts and up to 100 changed files; the second returns one tracked file's diff against HEAD (`maxChars` 500–40000, default 12000). `path` must be a DSH-registered workspace's absolute path and `file` a workspace-relative path (absolute paths, `..` and NUL are rejected). Both are read-only: never stage, commit, push, or switch branches. Old DSH without `tools` / `systemPrompt` safely skips these tools.
 - **Branch panel** (right side of the chat):
   - **Two-row card layout**: branch names take the full top row without being truncated, while commit timestamps and messages sit on a dedicated second row
   - **Instant search & filter**: quick search box at the top of the branch list to filter branches and commit messages in real time
@@ -116,7 +117,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` creates a throwaway git repo in `/tmp/gitpanel-test` (bare remote + diverged branches) and runs: host service end-to-end (branches / commit / pull / push / stash, etc.), absolute-path files, batch staging, commit-message generation, status summary, untracked directories, diff algorithm, graph layout, status cache, trilingual i18n parity and a bundle smoke test (176 assertions in total). Tests only write to `/tmp`; they never touch your repository or `~/.dsh`. CI: `.github/workflows/test.yml`.
+`npm test` creates a throwaway git repo in `/tmp/gitpanel-test` (bare remote + diverged branches) and runs: host service end-to-end (branches / commit / pull / push / stash, etc.), absolute-path files, batch staging, commit-message generation, status summary, untracked directories, diff algorithm, graph layout, status cache, trilingual i18n parity and a bundle smoke test (202 assertions including read-only AI tool status counts, diff truncation and path gates). Tests only write to `/tmp`; they never touch your repository or `~/.dsh`. CI: `.github/workflows/test.yml`.
 
 
 ## Feedback

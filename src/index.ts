@@ -2,8 +2,7 @@
  * dsh-git-panel — 宿主侧部分：以工作区为边界约束的 git 服务及其
  * 在共享 webserver 上的 /git-panel/* HTTP 路由。浏览器侧部分
  * （导出 "./client"）由同包的 dsh.client 声明通过 client-modules 提供。
- * 宿主侧的 git 变更是由 UI 触发、作用于工作区磁盘目录树的操作，绝不属于
- * 工具调用。
+ * 宿主侧的 git 写操作仍由 UI 触发；AI 只能通过只读查询工具读取状态与 diff。
  * @module dsh-git-panel
  */
 
@@ -14,6 +13,9 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { GitService, subprocessRunner, type WorkspaceGate } from './host/git-service.ts'
 import { registerGitPanelRoutes } from './host/routes.ts'
+import { registerGitPanelTools } from './host/ai-tools.ts'
+
+export { registerGitPanelTools, gitStatusSnapshot, gitFileDiff, parsePorcelain, safeRelativeFile, GIT_TOOL_GUIDANCE } from './host/ai-tools.ts'
 
 /** 所需服务：路由注册表、托管子进程接缝和 workspace 注册表。 */
 export const inject = ['webServer', 'subprocess', 'workspaceRegistry']
@@ -38,6 +40,7 @@ function createWorkspaceGate(ctx: Context): WorkspaceGate {
 export function apply(ctx: Context): void {
   const service = new GitService(subprocessRunner(ctx), createWorkspaceGate(ctx))
   ctx.effect(() => registerGitPanelRoutes(ctx, service), 'dsh-git-panel: /git-panel routes')
+  ctx.effect(() => registerGitPanelTools(ctx, service), 'dsh-git-panel: read-only AI tools')
 }
 
 /** Cordis 插件入口——命名导出与默认导出并存，确保加载器总能解析到。 */

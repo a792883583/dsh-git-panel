@@ -2,6 +2,16 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.27] - 2026-12-21
+
+### Added
+
+- **只读 AI 工具**：新增 `git_panel_status` 与 `git_panel_diff`，附三语无关的中文 system prompt guidance，让 AI 能直接回答「现在改了哪些文件 / 当前分支领先落后多少 / 这个文件的 diff」。
+  - `git_panel_status({ path })`：返回 repo、branch、detached、ahead/behind、mergeMessage、clean、按 staged/unstaged/untracked/conflicted 统计与最多 100 个 porcelain 文件条目（超过时有 `truncatedFiles`）；ahead/behind 取当前本地分支的上游计数。
+  - `git_panel_diff({ path, file, maxChars? })`：调用既有 `diffFile` 返回相对 HEAD 的已跟踪文件 diff（含暂存+未暂存），`maxChars` 钳制在 500–40000（默认 12000），超长有 `truncated=true`/`totalChars`；未跟踪文件返回空 diff + `note`，文件路径必须是工作区相对路径（拒绝绝对路径、`..`、NUL），工作区门禁复用 `GitService`。
+  - 两个工具只读，不调用 stage/commit/push/switch；无 `tools` 服务时安全跳过注册，无 `systemPrompt` 时仍注册工具。`src/index.ts` 增加 AI tools effect，宿主注释同步。
+- 新增 `scripts/test-ai-tools.ts`（26 项断言）：porcelain 解析、路径安全、工具 schema 必填项、guidance、注册/dispose、正常状态统计、非 git 目录/未注册路径/缺参拒绝、diff 正常/截断/未跟踪/越界路径拒绝；测试 176 → 202 项全部通过。
+
 ## [0.1.26] - 2026-12-16
 
 ### Added

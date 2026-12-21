@@ -9,7 +9,7 @@ bash scripts/test-e2e.sh
 OUT=/tmp/gitpanel-test/dist
 mkdir -p "$OUT"
 ESBUILD="$ROOT/node_modules/.bin/esbuild"
-for name in test-ops test-absolute-path test-batch-stage test-generate test-status-summary test-untracked-status test-diff test-graph test-status-cache test-i18n; do
+for name in test-ops test-absolute-path test-batch-stage test-generate test-status-summary test-untracked-status test-diff test-graph test-status-cache test-i18n test-ai-tools; do
   "$ESBUILD" "scripts/$name.ts" --bundle --format=cjs --platform=node --target=node20 \
     --external:@deepseek-ai/* --outfile="$OUT/$name.cjs" > /dev/null
   node "$OUT/$name.cjs"

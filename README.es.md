@@ -6,6 +6,7 @@ Un plugin de panel de Git para la GUI web de DSH: gestión de ramas (cambiar / t
 
 ## Características
 
+- **Herramientas de IA de solo lectura (nuevo en v0.1.27)**: registra `git_panel_status` y `git_panel_diff` visibles para el modelo, con guía en el system prompt. La primera devuelve rama, ahead/behind, recuentos staged/unstaged/untracked/conflicted y hasta 100 archivos cambiados; la segunda devuelve el diff de un archivo rastreado frente a HEAD (`maxChars` 500–40000, predeterminado 12000). `path` debe ser la ruta absoluta de un workspace registrado de DSH y `file` una ruta relativa al workspace (se rechazan rutas absolutas, `..` y NUL). Ambas son de solo lectura: nunca hacen stage, commit, push ni cambian de rama. Las versiones antiguas de DSH sin `tools` / `systemPrompt` se omiten de forma segura.
 - **Panel de ramas** (lado derecho del chat):
   - **Diseño de tarjeta en dos filas**: los nombres de rama ocupan la fila superior completa sin truncarse, y la información del commit se sitúa en una segunda fila dedicada
   - **Búsqueda y filtrado rápido**: cuadro de búsqueda en la parte superior para filtrar ramas y mensajes de commit en tiempo real
@@ -114,7 +115,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` crea un repositorio git temporal en `/tmp/gitpanel-test` (remoto desnudo y ramas divergentes) y ejecuta: pruebas end-to-end del servicio host (ramas / commit / pull / push / stash, etc.), rutas absolutas, staging por lotes, generación del mensaje de commit, resumen de estado, directorios no seguidos, algoritmo de diff, diseño del grafo, caché de estado, paridad de i18n en tres idiomas y smoke test de los bundles (176 aserciones en total). Las pruebas solo escriben en `/tmp`; nunca tocan tu repositorio ni `~/.dsh`. CI: `.github/workflows/test.yml`.
+`npm test` crea un repositorio git temporal en `/tmp/gitpanel-test` (remoto desnudo y ramas divergentes) y ejecuta: pruebas end-to-end del servicio host (ramas / commit / pull / push / stash, etc.), rutas absolutas, staging por lotes, generación del mensaje de commit, resumen de estado, directorios no seguidos, algoritmo de diff, diseño del grafo, caché de estado, paridad de i18n en tres idiomas y smoke test de los bundles (202 aserciones incluidas las de estado, truncado de diff y controles de ruta de las herramientas de IA de solo lectura). Las pruebas solo escriben en `/tmp`; nunca tocan tu repositorio ni `~/.dsh`. CI: `.github/workflows/test.yml`.
 
 
 ## Comentarios
