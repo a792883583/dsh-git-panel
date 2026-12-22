@@ -79,6 +79,15 @@ const big = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'big.t
 check('maxChars 下限钳制为 500 并截断', big.truncated === true && big.diff.length === 500 && big.totalChars > 500, JSON.stringify({ returned: big.diff.length, total: big.totalChars }))
 const untracked = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'new.txt' }) as Record<string, any>
 check('未跟踪文件返回空 diff + 提示 note', untracked.diff === '' && String(untracked.note).includes('Untracked'))
+const aStaged = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'a.txt', scope: 'staged' }) as Record<string, any>
+check('scope=staged：未暂存修改不出现在 staged diff 且提示明确', aStaged.diff === '' && aStaged.scope === 'staged' && String(aStaged.note).includes('No staged changes'))
+const aUnstaged = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'a.txt', scope: 'unstaged' }) as Record<string, any>
+check('scope=unstaged：返回工作区相对暂存区的 diff', aUnstaged.diff.includes('-beta') && aUnstaged.diff.includes('+BETA') && aUnstaged.scope === 'unstaged')
+const cStaged = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'c.txt', scope: 'staged' }) as Record<string, any>
+check('scope=staged：新暂存文件返回完整 diff', cStaged.diff.includes('+staged file') && cStaged.scope === 'staged')
+const cUnstaged = await defs.get('git_panel_diff')!.execute({ path: repo, file: 'c.txt', scope: 'unstaged' }) as Record<string, any>
+check('scope=unstaged：仅暂存文件返回空并说明没有未暂存改动', cUnstaged.diff === '' && String(cUnstaged.note).includes('No unstaged changes'))
+check('非法 scope 被明确拒绝', ((await rejects(() => gitFileDiff(service, repo, 'a.txt', 12000, 'bogus'))) ?? '').includes('scope must be one of'))
 check('diff 工具拒绝 ../ 路径', ((await rejects(() => gitFileDiff(service, repo, '../outside.txt', 12000))) ?? '').includes('workspace-relative'))
 check('diff 工具拒绝绝对路径', ((await rejects(() => gitFileDiff(service, repo, '/etc/passwd', 12000))) ?? '').includes('workspace-relative'))
 check('diff 工具拒绝未注册工作区', ((await rejects(() => gitFileDiff(service, '/tmp/no-such-ws', 'a.txt', 12000))) ?? '').includes('registered workspace'))

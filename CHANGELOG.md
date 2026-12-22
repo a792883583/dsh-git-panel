@@ -2,6 +2,14 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.28] - 2026-12-22
+
+### Added
+
+- **`git_panel_diff` 支持 scoped diff**：新增可选参数 `scope: head | staged | unstaged`（默认 `head`，即原有 `git diff HEAD` 暂存+未暂存合并视图）。`staged` 用 `git diff --cached` 查看即将提交的文件，`unstaged` 用 `git diff` 只看还没暂存的工作区改动，方便 AI 在提交前核对暂存区。空结果给出对应说明（未跟踪 / 无 staged 改动 / 无 unstaged 改动 / 无 HEAD 改动），不混淆为「完全没有改动」。
+- `GitService.diffFileScoped(path, file, scope)` 新增并让原 `diffFile` 委托它，保持原调用方行为不变；导出 `DiffScope` 类型。
+- 测试 202 → 207：新增 staged 空结果提示、unstaged 只返回未暂存 diff、新暂存文件完整 diff、仅暂存文件的 unstaged 空说明、非法 scope 拒绝共 5 项断言；全量 typecheck/build/测试通过。
+
 ## [0.1.27] - 2026-12-21
 
 ### Added

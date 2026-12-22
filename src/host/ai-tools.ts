@@ -3,7 +3,7 @@
  * 写操作仍只能由 Git 面板 UI 或用户授权的命令行完成，这些工具不执行任何变更。
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { GitService } from './git-service.ts'
+import type { GitService, DiffScope } from './git-service.ts'
 
 interface ToolRegistryLike {
   register(tool: unknown): unknown
@@ -42,7 +42,7 @@ export const GIT_TOOL_GUIDANCE = [
   '本机已安装 dsh-git-panel 插件，右侧栏的 Git 标签与分支胶囊由它提供。',
   '用户问「现在改了哪些文件」「当前分支领先/落后多少」「这个文件的 git diff」时，优先使用只读工具：',
   '- git_panel_status({ path })：返回仓库名、当前分支、ahead/behind、按状态统计的变更文件（最多列出 100 个，其余有 truncatedFiles 标记）。',
-  '- git_panel_diff({ path, file, maxChars? })：返回单个已跟踪文件相对 HEAD 的 diff（含暂存与未暂存）；file 必须是工作区内相对路径。',
+  '- git_panel_diff({ path, file, scope?, maxChars? })：返回单个已跟踪文件的 diff；scope 可为 head（默认，含暂存+未暂存）/ staged（仅暂存）/ unstaged（仅未暂存）；file 必须是工作区内相对路径。',
   'path 必须是 DSH 已注册工作区的绝对路径；两个工具都只读，绝不 stage / commit / push / 切换分支。需要写操作请使用 Git 面板或经用户授权的常规命令。',
 ].join('\n')
 
@@ -58,6 +58,12 @@ function textArg(value: unknown, name: string): string {
 function clampDiffChars(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DIFF_CHARS
   return Math.max(MIN_DIFF_CHARS, Math.min(MAX_DIFF_CHARS, Math.floor(value)))
+}
+
+function readScope(value: unknown): DiffScope {
+  if (value === undefined) return 'head'
+  if (value === 'head' || value === 'staged' || value === 'unstaged') return value
+  throw new Error('scope must be one of: head, staged, unstaged')
 }
 
 /** 仅允许工作区相对路径，拒绝绝对路径与 `..`（GitService 还会再校验一次）。 */
@@ -121,24 +127,28 @@ export async function gitStatusSnapshot(service: GitService, path: string): Prom
   }
 }
 
-/** 只读单文件 diff（git diff HEAD -- file），有长度上限，空结果给出说明。 */
-export async function gitFileDiff(service: GitService, path: string, file: string, maxChars: unknown): Promise<Record<string, unknown>> {
+/** 只读单文件 diff（默认 git diff HEAD；可指定 staged / unstaged），有长度上限，空结果给出说明。 */
+export async function gitFileDiff(service: GitService, path: string, file: string, maxChars: unknown, scopeArg: unknown = 'head'): Promise<Record<string, unknown>> {
   const workspace = textArg(path, 'path')
   const relative = textArg(file, 'file')
   if (!safeRelativeFile(relative)) throw new Error('file must be a workspace-relative path without .. or an absolute prefix')
   const limit = clampDiffChars(maxChars)
-  const result = await service.diffFile(workspace, relative)
+  const scope = readScope(scopeArg)
+  const result = await service.diffFileScoped(workspace, relative, scope)
   if (!result.ok) throw new Error(result.error?.message ?? 'git diff failed')
   const totalChars = result.output.length
   let note: string | undefined
   if (totalChars === 0) {
     const status = await service.fileStatus(workspace)
     const code = status.ok ? status.value?.entries.find((entry) => entry.path === relative)?.code : undefined
-    note = code === '??' ? 'Untracked file: git diff HEAD has no content; read it with the file tools instead.' : 'No tracked changes against HEAD.'
+    note = code === '??'
+      ? 'Untracked file: git diff has no content; read it with the file tools instead.'
+      : scope === 'staged' ? 'No staged changes for this file.' : scope === 'unstaged' ? 'No unstaged changes for this file.' : 'No tracked changes against HEAD.'
   }
   const truncated = totalChars > limit
   return {
     file: relative,
+    scope,
     diff: truncated ? result.output.slice(0, limit) : result.output,
     totalChars,
     truncated,
@@ -174,19 +184,20 @@ export function registerGitPanelTools(ctx: Context, service: GitService): () => 
     },
     {
       name: 'git_panel_diff',
-      description: 'Read-only git diff for one tracked file in a registered DSH workspace (git diff HEAD, covering staged and unstaged changes), capped by maxChars. file must be workspace-relative. Use for reviewing a change before editing; does not stage, commit, push, or checkout.',
+      description: 'Read-only git diff for one tracked file in a registered DSH workspace, capped by maxChars. scope defaults to head (all changes vs HEAD); use staged for cached changes only or unstaged for worktree-only changes. file must be workspace-relative. Does not stage, commit, push, or checkout.',
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string', description: 'Absolute path of a DSH-registered workspace.' },
           file: { type: 'string', description: 'Workspace-relative path of one tracked file (no absolute prefix or ..).' },
+          scope: { type: 'string', enum: ['head', 'staged', 'unstaged'], description: 'Diff range: head (default, staged + unstaged vs HEAD), staged (--cached), or unstaged (worktree only).' },
           maxChars: { type: 'number', description: 'Maximum diff characters to return (500–40000, default 12000).' },
         },
         required: ['path', 'file'],
         additionalProperties: false,
       },
       output: { schema: OUTPUT_SCHEMA, render },
-      execute: (args) => gitFileDiff(service, textArg(args.path, 'path'), textArg(args.file, 'file'), args.maxChars),
+      execute: (args) => gitFileDiff(service, textArg(args.path, 'path'), textArg(args.file, 'file'), args.maxChars, args.scope),
     },
   ]
   for (const def of defs) {

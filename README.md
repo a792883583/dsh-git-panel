@@ -6,7 +6,7 @@ DSH Web GUI 的 Git 面板插件：分支管理（切换 / 拉取 / 抓取 / 重
 
 ## 功能
 
-- **只读 AI 工具（v0.1.27 新增）**：注册模型可见的 `git_panel_status` 与 `git_panel_diff`（附 system prompt guidance）。前者返回当前分支、ahead/behind、staged/unstaged/untracked/conflicted 统计及最多 100 个变更文件；后者返回单个已跟踪文件相对 HEAD 的 diff（`maxChars` 限 500–40000，默认 12000）。`path` 必须是 DSH 已注册工作区的绝对路径，`file` 必须是工作区相对路径（拒绝绝对路径、`..` 与 NUL）；两个工具只读，绝不 stage / commit / push / 切换分支。缺失 `tools` / `systemPrompt` 服务的旧 DSH 会安全跳过。
+- **只读 AI 工具（v0.1.27 新增）**：注册模型可见的 `git_panel_status` 与 `git_panel_diff`（附 system prompt guidance）。前者返回当前分支、ahead/behind、staged/unstaged/untracked/conflicted 统计及最多 100 个变更文件；后者返回单个已跟踪文件的 diff，`scope` 可选 `head`（默认，暂存+未暂存对 HEAD）/ `staged`（仅暂存）/ `unstaged`（仅未暂存），`maxChars` 限 500–40000，默认 12000。`path` 必须是 DSH 已注册工作区的绝对路径，`file` 必须是工作区相对路径（拒绝绝对路径、`..` 与 NUL）；两个工具只读，绝不 stage / commit / push / 切换分支。缺失 `tools` / `systemPrompt` 服务的旧 DSH 会安全跳过。
 - **分支面板**（聊天区右侧）：
   - **双行卡片式布局**：分支名占据完整上行空间（超长分支名不再被挤压截断），提交时间与 Commit 信息位于独立下半行
   - **搜索与快速过滤**：分支列表顶部配备实时搜索框，支持按分支名或提交信息快速过滤
@@ -120,7 +120,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` 在 `/tmp/gitpanel-test` 建一个临时 git 仓库（含裸远程与分叉分支），依次跑：host 服务端到端（分支 / 提交 / 拉取 / 推送 / 储藏等）、绝对路径文件、批量暂存、提交信息生成、状态摘要、未跟踪目录展开、diff 算法、图谱布局、状态缓存、三语文案一致性与构建产物冒烟（含只读 AI 工具状态统计、diff 截断与路径门禁，共 202 项断言）。测试只写 `/tmp`，不会碰你的仓库或 `~/.dsh`。CI：`.github/workflows/test.yml`。
+`npm test` 在 `/tmp/gitpanel-test` 建一个临时 git 仓库（含裸远程与分叉分支），依次跑：host 服务端到端（分支 / 提交 / 拉取 / 推送 / 储藏等）、绝对路径文件、批量暂存、提交信息生成、状态摘要、未跟踪目录展开、diff 算法、图谱布局、状态缓存、三语文案一致性与构建产物冒烟（含只读 AI 工具状态统计、diff 截断与路径门禁，共 207 项断言）。测试只写 `/tmp`，不会碰你的仓库或 `~/.dsh`。CI：`.github/workflows/test.yml`。
 
 
 ## 反馈

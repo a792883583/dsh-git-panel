@@ -29,6 +29,9 @@ export interface GitRunner {
   cancel?(): void
 }
 
+/** 单文件 diff 范围：HEAD↔工作区 / 暂存区 / 未暂存区。 */
+export type DiffScope = 'head' | 'staged' | 'unstaged'
+
 /** 单条 git 命令的收集输出上限。 */
 const OUTPUT_CAP_BYTES = 1 << 20
 
@@ -477,8 +480,14 @@ export class GitService {
 
   /** 单个文件的变更 diff（已暂存 + 未暂存，git diff HEAD -- <file>）。 */
   async diffFile(path: string, file: string): Promise<{ ok: boolean; output: string; error?: { code: string; message: string } }> {
+    return this.diffFileScoped(path, file, 'head')
+  }
+
+  /** 单个文件的 scoped diff：head（HEAD↔工作区）/ staged（--cached）/ unstaged（工作区↔暂存区）。 */
+  async diffFileScoped(path: string, file: string, scope: DiffScope): Promise<{ ok: boolean; output: string; error?: { code: string; message: string } }> {
     const { root, name } = await this.fileTarget(path, file)
-    const run = await this.runner.run(['diff', 'HEAD', '--', name], root)
+    const argv = scope === 'staged' ? ['diff', '--cached', '--', name] : scope === 'unstaged' ? ['diff', '--', name] : ['diff', 'HEAD', '--', name]
+    const run = await this.runner.run(argv, root)
     if (run.exitCode !== 0) {
       return { ok: false, output: '', error: { code: 'diff-failed', message: run.stderr.trim() || 'git diff failed' } }
     }
