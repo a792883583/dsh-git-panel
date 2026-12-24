@@ -2,6 +2,18 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.29] - 2026-12-24
+
+### Added
+
+- **`git_panel_log` 只读 AI 工具**：按新到旧返回已注册工作区最近提交（完整/短 hash、作者、邮箱、ISO 日期、主题）；可选 `file` 工作区相对路径过滤该文件/目录历史，可选 `limit` 默认 10、钳制 1–30，超出时 `truncated=true`。空仓库或无历史文件返回空列表与 `note`，方便 AI 回答「最近提交了什么 / 这个文件谁改过」。
+- `GitService.log(path, limit, file?)`：工作区门禁 + 绝对路径/`..` 拒绝；关闭颜色与签名输出；用 `%x00` 分隔字段避免提交主题中的控制字符破坏解析，并截断过长主题/作者字段；全程只读，不调用任何写命令。
+- 注册 guidance 与 schema 更新为 3 个工具；测试 207 → 216（新增 9 项：默认倒序与字段完整性、file 历史过滤、limit=1 截断、limit 0/999/NaN 钳制、无历史文件提示、空仓库提示、路径穿越/绝对路径拒绝、未注册/缺参/空 file 拒绝、render JSON）。隔离 DSH 0.3.0-rc.4 接入真实仓库实测：日志显示已注册 `git_panel_log`；分支列表滚轮 `scrollTop 0→2397→0`（`max=13514`，底层 `window.scrollY=0`，搜索框 sticky `y=240`）。
+
+### Fixed
+
+- **分支搜索无结果误报与无法一键清除**：无匹配时显示单一「没有匹配的分支或提交」状态与清除按钮，不再误报「无本地/远程分支」；有输入时搜索框内显示清除按钮，`Esc` 可直接清空并保留焦点；补全三语 aria-label 与文案。
+
 ## [0.1.28] - 2026-12-22
 
 ### Added

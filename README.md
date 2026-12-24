@@ -6,10 +6,10 @@ DSH Web GUI 的 Git 面板插件：分支管理（切换 / 拉取 / 抓取 / 重
 
 ## 功能
 
-- **只读 AI 工具（v0.1.27 新增）**：注册模型可见的 `git_panel_status` 与 `git_panel_diff`（附 system prompt guidance）。前者返回当前分支、ahead/behind、staged/unstaged/untracked/conflicted 统计及最多 100 个变更文件；后者返回单个已跟踪文件的 diff，`scope` 可选 `head`（默认，暂存+未暂存对 HEAD）/ `staged`（仅暂存）/ `unstaged`（仅未暂存），`maxChars` 限 500–40000，默认 12000。`path` 必须是 DSH 已注册工作区的绝对路径，`file` 必须是工作区相对路径（拒绝绝对路径、`..` 与 NUL）；两个工具只读，绝不 stage / commit / push / 切换分支。缺失 `tools` / `systemPrompt` 服务的旧 DSH 会安全跳过。
+- **只读 AI 工具（v0.1.29 新增 `git_panel_log`）**：注册模型可见的 `git_panel_status`、`git_panel_diff` 与 `git_panel_log`（附 system prompt guidance）。status 返回当前分支、ahead/behind、staged/unstaged/untracked/conflicted 统计及最多 100 个变更文件；diff 返回单个已跟踪文件的 diff，`scope` 可选 `head`（默认，暂存+未暂存对 HEAD）/ `staged`（仅暂存）/ `unstaged`（仅未暂存），`maxChars` 限 500–40000，默认 12000；log 返回最近提交（完整/短 hash、作者、日期、主题），`limit` 默认 10（钳制 1–30），`file` 可选工作区相对路径过滤该文件/目录历史，空仓库或无历史文件返回空列表与说明。三个工具的 `path` 必须是 DSH 已注册工作区的绝对路径，`file` 必须是工作区相对路径（拒绝绝对路径、`..` 与 NUL）；全部只读，绝不 stage / commit / push / 切换分支。缺失 `tools` / `systemPrompt` 服务的旧 DSH 会安全跳过。
 - **分支面板**（聊天区右侧）：
   - **双行卡片式布局**：分支名占据完整上行空间（超长分支名不再被挤压截断），提交时间与 Commit 信息位于独立下半行
-  - **搜索与快速过滤**：分支列表顶部配备实时搜索框，支持按分支名或提交信息快速过滤
+  - **搜索与快速过滤**：分支列表顶部配备实时搜索框，支持按分支名或提交信息快速过滤；输入后显示清除按钮（也可按 `Esc` 清空），无匹配时给出「没有匹配的分支或提交」并提供一键清除，不再误报「无本地/远程分支」
   - 本地分支：当前分支高亮，显示相对上游的 `↑ahead / ↓behind`，**双击切换分支**（当前分支双击为拉取）
   - 远程分支：**双击检出**（自动创建本地跟踪分支）
   - 右键菜单：**拉取更新 / 抓取全部 / 复制分支名 / 重命名 / 删除 / 合并至当前分支**（远程分支为删除远程分支）

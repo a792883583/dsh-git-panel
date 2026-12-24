@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { GitService, type GitRunner } from '../src/host/git-service.ts'
-import { registerGitPanelTools, gitStatusSnapshot, gitFileDiff, parsePorcelain, safeRelativeFile, GIT_TOOL_GUIDANCE } from '../src/host/ai-tools.ts'
+import { registerGitPanelTools, gitStatusSnapshot, gitFileDiff, gitRecentLog, parsePorcelain, safeRelativeFile, GIT_TOOL_GUIDANCE } from '../src/host/ai-tools.ts'
 
 let failed = 0
 function check(name: string, ok: boolean, extra = ''): void { console.log(`${ok ? '✅' : '❌'} ${name}${extra ? ' — ' + extra : ''}`); if (!ok) failed += 1 }
@@ -14,7 +14,9 @@ async function rejects(fn: () => Promise<unknown>): Promise<string | null> { try
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'gitpanel-ai-')))
 const repo = join(root, 'repo')
 const scratch = join(root, 'not-a-repo')
-mkdirSync(repo); mkdirSync(scratch)
+const logRepo = join(root, 'log-repo')
+const emptyRepo = join(root, 'empty-repo')
+mkdirSync(repo); mkdirSync(scratch); mkdirSync(logRepo); mkdirSync(emptyRepo)
 const git = (args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
 git(['init', '-b', 'main']); git(['config', 'user.email', 'test@example.com']); git(['config', 'user.name', 'Test User'])
 writeFileSync(join(repo, 'a.txt'), 'alpha\nbeta\n')
@@ -25,6 +27,15 @@ writeFileSync(join(repo, 'c.txt'), 'staged file\n')
 writeFileSync(join(repo, 'new.txt'), 'untracked\n')
 writeFileSync(join(repo, 'big.txt'), 'x'.repeat(3000) + '\n')
 git(['add', 'c.txt'])
+
+const logGit = (args: string[]) => execFileSync('git', args, { cwd: logRepo, encoding: 'utf8' })
+logGit(['init', '-b', 'main']); logGit(['config', 'user.email', 'test@example.com']); logGit(['config', 'user.name', 'Test User'])
+mkdirSync(join(logRepo, 'src'))
+writeFileSync(join(logRepo, 'src', 'app.ts'), 'v1\n'); writeFileSync(join(logRepo, 'README.md'), 'r1\n')
+logGit(['add', '-A']); logGit(['commit', '--date=2026-12-01T10:00:00+08:00', '-m', 'feat: initial app'])
+writeFileSync(join(logRepo, 'src', 'app.ts'), 'v2\n'); logGit(['add', '-A']); logGit(['commit', '--date=2026-12-02T11:30:00+08:00', '-m', 'fix: app behavior'])
+writeFileSync(join(logRepo, 'README.md'), 'r2\n'); logGit(['add', '-A']); logGit(['commit', '--date=2026-12-03T09:15:00+08:00', '-m', 'docs: update readme'])
+execFileSync('git', ['init', '-b', 'main'], { cwd: emptyRepo, encoding: 'utf8' })
 
 console.log('纯函数：状态解析与路径校验')
 const parsed = parsePorcelain(' M a.txt\nA  c.txt\n?? new.txt\nUU conflict.ts\nR  old.txt -> new-name.txt\n')
@@ -47,7 +58,7 @@ const runner: GitRunner = {
     })
   },
 }
-const service = new GitService(runner, async (path) => (path === repo || path === scratch) ? ({ ok: true, canonical: path }) : ({ ok: false, error: { code: 'workspace-unknown', message: 'path is not a registered workspace' } }))
+const service = new GitService(runner, async (path) => (path === repo || path === scratch || path === logRepo || path === emptyRepo) ? ({ ok: true, canonical: path }) : ({ ok: false, error: { code: 'workspace-unknown', message: 'path is not a registered workspace' } }))
 
 async function main(): Promise<void> {
 console.log('注册与 guidance')
@@ -56,7 +67,7 @@ let guidance: { name: string; order: number; text: string } | null = null
 let guidanceDisposed = false
 const ctx = { get(name: string) { if (name === 'tools') return { register(def: unknown) { const item = def as { name: string; execute: (args: Record<string, unknown>) => Promise<unknown>; output: { render: (a: Record<string, unknown>, v: unknown) => Array<{ text: string }> }; parameters: Record<string, unknown> }; defs.set(item.name, item); return () => { defs.delete(item.name) } } }; if (name === 'systemPrompt') return { getSectionOrder: () => 2500, section(definition: { name: string; order: number; text: string }) { guidance = definition; return () => { guidanceDisposed = true } } }; return undefined } }
 const dispose = registerGitPanelTools(ctx as never, service)
-check('注册 git_panel_status 与 git_panel_diff', defs.size === 2 && defs.has('git_panel_status') && defs.has('git_panel_diff'), [...defs.keys()].join(','))
+check('注册 git_panel_status / diff / log', defs.size === 3 && defs.has('git_panel_status') && defs.has('git_panel_diff') && defs.has('git_panel_log'), [...defs.keys()].join(','))
 check('注册 systemPrompt guidance（名称/顺序/只读提示）', guidance !== null && guidance.name === 'tool:git-panel' && guidance.order === 2500 && GIT_TOOL_GUIDANCE.includes('只读') && GIT_TOOL_GUIDANCE.includes('绝不 stage'))
 check('schema 要求 path 必填', (() => { const p = defs.get('git_panel_status')?.parameters as { required?: string[] }; return p.required?.includes('path') === true })())
 check('无 tools 服务时安全跳过', (() => { const d = registerGitPanelTools({ get: () => undefined } as never, service); return typeof d === 'function' })())
@@ -92,6 +103,21 @@ check('diff 工具拒绝 ../ 路径', ((await rejects(() => gitFileDiff(service,
 check('diff 工具拒绝绝对路径', ((await rejects(() => gitFileDiff(service, repo, '/etc/passwd', 12000))) ?? '').includes('workspace-relative'))
 check('diff 工具拒绝未注册工作区', ((await rejects(() => gitFileDiff(service, '/tmp/no-such-ws', 'a.txt', 12000))) ?? '').includes('registered workspace'))
 check('diff 缺失 file 拒绝', ((await rejects(() => gitFileDiff(service, repo, '', 12000))) ?? '').includes('file must be'))
+
+console.log('git_panel_log')
+const log = await defs.get('git_panel_log')!.execute({ path: logRepo }) as Record<string, any>
+check('默认倒序返回 3 条提交且字段完整', log.repo === basename(logRepo) && log.branch === 'main' && log.limit === 10 && log.returned === 3 && log.truncated === false && log.commits.length === 3 && log.commits[0].subject === 'docs: update readme' && log.commits[2].subject === 'feat: initial app' && log.commits[0].hash.length === 40 && log.commits[0].shortHash.length >= 7 && log.commits[0].author === 'Test User' && log.commits[0].email === 'test@example.com' && log.commits[0].date === '2026-12-03T09:15:00+08:00', JSON.stringify(log.commits[0]))
+const fileLog = await defs.get('git_panel_log')!.execute({ path: logRepo, file: 'src/app.ts' }) as Record<string, any>
+check('file 仅返回该文件历史 2 条', fileLog.file === 'src/app.ts' && fileLog.commits.length === 2 && fileLog.commits.map((c: any) => c.subject).join('|') === 'fix: app behavior|feat: initial app')
+const oneLog = await defs.get('git_panel_log')!.execute({ path: logRepo, limit: 1 }) as Record<string, any>
+check('limit=1 截断并标 truncated', oneLog.limit === 1 && oneLog.commits.length === 1 && oneLog.returned === 1 && oneLog.truncated === true && oneLog.commits[0].subject === 'docs: update readme')
+check('limit 下限 0 → 1、上限 999 → 30、非法回默认', (await gitRecentLog(service, logRepo, 0)).limit === 1 && (await gitRecentLog(service, logRepo, 999)).limit === 30 && (await gitRecentLog(service, logRepo, Number.NaN)).limit === 10)
+check('无历史文件返回空列表并提示 file', await (async () => { const r = await gitRecentLog(service, logRepo, 10, 'src/new.ts'); return Array.isArray(r.commits) && r.commits.length === 0 && r.truncated === false && r.file === 'src/new.ts' && String(r.note).includes('No commits found for this file') })())
+const emptyLog = await defs.get('git_panel_log')!.execute({ path: emptyRepo }) as Record<string, any>
+check('空仓库返回空列表并提示 No commits yet', emptyLog.commits.length === 0 && emptyLog.returned === 0 && emptyLog.truncated === false && emptyLog.note === 'No commits yet.')
+check('log 拒绝 ../、绝对 file', ((await rejects(() => gitRecentLog(service, logRepo, 10, '../outside.txt'))) ?? '').includes('workspace-relative') && ((await rejects(() => gitRecentLog(service, logRepo, 10, '/etc/passwd'))) ?? '').includes('workspace-relative'))
+check('log 拒绝未注册工作区、缺失 path、空 file', ((await rejects(() => gitRecentLog(service, '/tmp/no-such-ws-daily', 10))) ?? '').includes('registered workspace') && ((await rejects(() => defs.get('git_panel_log')!.execute({}))) ?? '').includes('path must be') && ((await rejects(() => gitRecentLog(service, logRepo, 10, '  '))) ?? '').includes('file must be'))
+check('log output.render 可解析 JSON', (() => { const c = defs.get('git_panel_log')!.output.render({}, log); return c[0]?.type === 'text' && JSON.parse(c[0].text).commits.length === 3 })())
 
 dispose()
 check('dispose 清理工具与 guidance', defs.size === 0 && guidanceDisposed === true)

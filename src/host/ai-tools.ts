@@ -1,5 +1,5 @@
 /**
- * 给模型用的只读 Git 查询工具：状态快照 + 单文件 diff。
+ * 给模型用的只读 Git 查询工具：状态快照 + 单文件 diff + 最近提交日志。
  * 写操作仍只能由 Git 面板 UI 或用户授权的命令行完成，这些工具不执行任何变更。
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -36,14 +36,17 @@ const DEFAULT_DIFF_CHARS = 12000
 const MIN_DIFF_CHARS = 500
 const MAX_DIFF_CHARS = 40000
 const MAX_STATUS_FILES = 100
+const DEFAULT_LOG_LIMIT = 10
+const MAX_LOG_LIMIT = 30
 
 export const GIT_TOOL_GUIDANCE = [
   '## dsh-git-panel（Git 面板）',
   '本机已安装 dsh-git-panel 插件，右侧栏的 Git 标签与分支胶囊由它提供。',
-  '用户问「现在改了哪些文件」「当前分支领先/落后多少」「这个文件的 git diff」时，优先使用只读工具：',
+  '用户问「现在改了哪些文件」「当前分支领先/落后多少」「这个文件的 git diff」「最近提交了什么」时，优先使用只读工具：',
   '- git_panel_status({ path })：返回仓库名、当前分支、ahead/behind、按状态统计的变更文件（最多列出 100 个，其余有 truncatedFiles 标记）。',
   '- git_panel_diff({ path, file, scope?, maxChars? })：返回单个已跟踪文件的 diff；scope 可为 head（默认，含暂存+未暂存）/ staged（仅暂存）/ unstaged（仅未暂存）；file 必须是工作区内相对路径。',
-  'path 必须是 DSH 已注册工作区的绝对路径；两个工具都只读，绝不 stage / commit / push / 切换分支。需要写操作请使用 Git 面板或经用户授权的常规命令。',
+  '- git_panel_log({ path, limit?, file? })：返回最近提交历史（完整/短 hash、作者、日期、主题），limit 默认 10（钳制 1–30），file 为可选工作区相对路径用于过滤该文件历史。',
+  'path 必须是 DSH 已注册工作区的绝对路径；三个工具都只读，绝不 stage / commit / push / 切换分支。需要写操作请使用 Git 面板或经用户授权的常规命令。',
 ].join('\n')
 
 function render(_args: Record<string, unknown>, value: unknown): ToolContent[] {
@@ -58,6 +61,11 @@ function textArg(value: unknown, name: string): string {
 function clampDiffChars(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DIFF_CHARS
   return Math.max(MIN_DIFF_CHARS, Math.min(MAX_DIFF_CHARS, Math.floor(value)))
+}
+
+function clampLogLimit(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_LOG_LIMIT
+  return Math.max(1, Math.min(MAX_LOG_LIMIT, Math.floor(value)))
 }
 
 function readScope(value: unknown): DiffScope {
@@ -156,6 +164,32 @@ export async function gitFileDiff(service: GitService, path: string, file: strin
   }
 }
 
+/** 只读最近提交日志：可按工作区相对文件过滤，limit 钳制 1–30，空仓库/无历史给出说明。 */
+export async function gitRecentLog(service: GitService, path: string, limitArg: unknown, fileArg?: unknown): Promise<Record<string, unknown>> {
+  const workspace = textArg(path, 'path')
+  let relative: string | undefined
+  if (fileArg !== undefined) {
+    const raw = textArg(fileArg, 'file')
+    if (!safeRelativeFile(raw)) throw new Error('file must be a workspace-relative path without .. or an absolute prefix')
+    relative = raw
+  }
+  const limit = clampLogLimit(limitArg)
+  const result = await service.log(workspace, limit, relative)
+  if (!result.ok) throw new Error(result.error.message)
+  const note = result.note ?? (result.commits.length === 0 ? relative === undefined ? 'No commits found.' : 'No commits found for this file.' : undefined)
+  return {
+    repo: result.repo,
+    branch: result.branch,
+    detached: result.branch === '',
+    ...(relative === undefined ? {} : { file: relative }),
+    limit,
+    returned: result.commits.length,
+    truncated: result.truncated,
+    ...(note === undefined ? {} : { note }),
+    commits: result.commits,
+  }
+}
+
 /** 注册只读 git_panel_* 工具；tools 服务缺失时安全跳过（旧 DSH 也能加载）。 */
 export function registerGitPanelTools(ctx: Context, service: GitService): () => void {
   const tools = ctx.get('tools') as ToolRegistryLike | undefined
@@ -198,6 +232,22 @@ export function registerGitPanelTools(ctx: Context, service: GitService): () => 
       },
       output: { schema: OUTPUT_SCHEMA, render },
       execute: (args) => gitFileDiff(service, textArg(args.path, 'path'), textArg(args.file, 'file'), args.maxChars, args.scope),
+    },
+    {
+      name: 'git_panel_log',
+      description: 'Read-only recent commit history for a registered DSH workspace via dsh-git-panel, newest first with full/short hash, author, date and subject. Optional workspace-relative file filters to that path; limit is clamped 1-30 (default 10). Never stage, commit, push or checkout.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Absolute path of a DSH-registered workspace.' },
+          file: { type: 'string', description: 'Optional workspace-relative path to limit history for that file or directory (no absolute prefix or ..).' },
+          limit: { type: 'number', description: 'Maximum commits to return (1–30, default 10).' },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      output: { schema: OUTPUT_SCHEMA, render },
+      execute: (args) => gitRecentLog(service, textArg(args.path, 'path'), args.limit, args.file),
     },
   ]
   for (const def of defs) {

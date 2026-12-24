@@ -494,6 +494,35 @@ export class GitService {
     return { ok: true, output: run.stdout }
   }
 
+  /** 最近提交日志（只读，按新到旧）：支持 limit 与工作区相对路径 file 过滤。 */
+  async log(path: string, limit: number, file?: string): Promise<{ ok: true; repo: string; branch: string; commits: Array<{ hash: string; shortHash: string; author: string; email: string; date: string; subject: string }>; truncated: boolean; note?: string } | { ok: false; error: GitError }> {
+    const canonical = await this.requireWorkspace(path)
+    const rawFile = file?.trim()
+    if (rawFile !== undefined && rawFile !== '' && !safeRelative(rawFile)) {
+      return { ok: false, error: { code: 'invalid-file', message: 'file must be workspace-relative' } }
+    }
+    const pathspec = rawFile === undefined || rawFile === '' ? undefined : rawFile
+    // 用 %x00 作字段分隔符（argv 里不出现 NUL），避免提交主题中的控制字符破坏解析。
+    const format = '%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00'
+    const argv = ['log', '--no-color', '--no-show-signature', `--max-count=${limit + 1}`, `--format=${format}`, ...(pathspec === undefined ? [] : ['--', pathspec])]
+    const [run, repo, branch] = await Promise.all([this.runner.run(argv, canonical), this.repoName(canonical), this.currentBranch(canonical)])
+    if (run.exitCode !== 0) {
+      if (/does not have any commits yet|bad default revision 'HEAD'/i.test(run.stderr)) {
+        return { ok: true, repo, branch, commits: [], truncated: false, note: 'No commits yet.' }
+      }
+      return { ok: false, error: { code: 'log-failed', message: run.stderr.trim() || 'git log failed' } }
+    }
+    const parsed = run.stdout.split('\u0000\n').filter((record) => record !== '').flatMap((record) => {
+      const [hash, shortHash, author, email, date, subject] = record.split('\u0000')
+      if (!hash || !shortHash) return []
+      return [{ hash: sanitize(hash), shortHash: sanitize(shortHash), author: sanitize(author ?? '').slice(0, 120), email: sanitize(email ?? '').slice(0, 160), date: sanitize(date ?? ''), subject: sanitize(subject ?? '').slice(0, 240) }]
+    })
+    const truncated = parsed.length > limit
+    const commits = parsed.slice(0, limit)
+    const note = commits.length === 0 ? pathspec === undefined ? 'No commits found.' : 'No commits found for this file.' : undefined
+    return { ok: true, repo, branch, commits, truncated, ...(note === undefined ? {} : { note }) }
+  }
+
   /**
    * 暂存区（staged）的变更内容，外加仓库最近的提交主题。
    *

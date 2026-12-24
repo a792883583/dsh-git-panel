@@ -53,9 +53,15 @@ const STYLE = `
 .dsh-gp-body { flex:1; overflow:auto; padding:4px 0; }
 .dsh-gp-section { padding:8px 10px 4px; color:var(--muted); font-size:12px; font-weight:600;
   text-transform:uppercase; letter-spacing:0.4px; }
-.dsh-gp-branch-search { width:calc(100% - 16px); margin:4px 8px 4px; padding:4px 8px; font-size:12px;
+.dsh-gp-branch-search-wrap { position:relative; margin:4px 8px; }
+.dsh-gp-branch-search { width:100%; margin:0; padding:4px 26px 4px 8px; font-size:12px;
   color:var(--fg); background:var(--panel-bg); border:1px solid var(--border); border-radius:6px; outline:none; box-sizing:border-box; }
 .dsh-gp-branch-search:focus { border-color:var(--accent); }
+.dsh-gp-branch-search-clear { position:absolute; right:3px; top:50%; transform:translateY(-50%); width:20px; height:20px; padding:0;
+  border:0; border-radius:4px; background:transparent; color:var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.dsh-gp-branch-search-clear:hover { background:var(--hover); color:var(--fg); }
+.dsh-gp-branch-search-clear:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
+.dsh-gp-search-empty { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px 12px; color:var(--muted); font-size:12px; }
 .dsh-gp-row { display:flex; flex-direction:column; gap:2px; padding:6px 10px; cursor:pointer;
   border-radius:6px; margin:1px 4px; transition:background 0.1s ease; }
 .dsh-gp-row:hover { background:var(--hover); }
@@ -845,6 +851,8 @@ export function GitPanel(props: {
   const [diffState, setDiffState] = useState<{ file: string; content: string; busy: boolean } | null>(null)
   // 分支名快速搜索过滤。
   const [branchSearch, setBranchSearch] = useState('')
+  const branchSearchRef = useRef<HTMLInputElement | null>(null)
+  const clearBranchSearch = (): void => { setBranchSearch(''); branchSearchRef.current?.focus() }
 
   ensureStyle()
 
@@ -1583,21 +1591,39 @@ export function GitPanel(props: {
 
         {tab === 'branches' && branches ? (
           <>
-            <input
-              className="dsh-gp-branch-search"
-              value={branchSearch}
-              placeholder={t('branches.search')}
-              onChange={(e) => setBranchSearch(e.target.value)}
-            />
+            <div className="dsh-gp-branch-search-wrap">
+              <input
+                ref={branchSearchRef}
+                className="dsh-gp-branch-search"
+                value={branchSearch}
+                placeholder={t('branches.search')}
+                aria-label={t('branches.search')}
+                onChange={(e) => setBranchSearch(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape' && branchSearch !== '') { e.preventDefault(); clearBranchSearch() } }}
+              />
+              {branchSearch !== '' ? (
+                <button type="button" className="dsh-gp-branch-search-clear" title={t('branches.search.clear')} aria-label={t('branches.search.clear')} onClick={clearBranchSearch}>
+                  <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                </button>
+              ) : null}
+            </div>
             {(() => {
               const q = branchSearch.trim().toLowerCase()
               const match = (name: string): boolean => q === '' || name.toLowerCase().includes(q)
               const localFiltered = branches.local.filter((r) => match(r.name) || (r.subject && r.subject.toLowerCase().includes(q)))
               const remoteFiltered = branches.remote.filter((r) => match(r.name) || (r.subject && r.subject.toLowerCase().includes(q)))
+              if (q !== '' && localFiltered.length === 0 && remoteFiltered.length === 0) {
+                return (
+                  <div className="dsh-gp-search-empty" role="status">
+                    <span>{t('branches.empty.match')}</span>
+                    <button type="button" className="dsh-gp-btn" onClick={clearBranchSearch}>{t('branches.search.clear')}</button>
+                  </div>
+                )
+              }
               return (
                 <>
                   <div className="dsh-gp-section">{t('section.local')} ({localFiltered.length})</div>
-                  {localFiltered.length === 0 ? <div className="dsh-gp-empty">{t('empty.local')}</div> : null}
+                  {localFiltered.length === 0 ? <div className="dsh-gp-empty">{q === '' ? t('empty.local') : t('branches.empty.local.match')}</div> : null}
                   {localFiltered.map((row) => (
                     <BranchRowView
                       key={row.name}
@@ -1611,7 +1637,7 @@ export function GitPanel(props: {
                     />
                   ))}
                   <div className="dsh-gp-section">{t('section.remote')} ({remoteFiltered.length})</div>
-                  {remoteFiltered.length === 0 ? <div className="dsh-gp-empty">{t('empty.remote')}</div> : null}
+                  {remoteFiltered.length === 0 ? <div className="dsh-gp-empty">{q === '' ? t('empty.remote') : t('branches.empty.remote.match')}</div> : null}
                   {remoteFiltered.map((row) => (
                     <BranchRowView
                       key={row.name}
