@@ -2,6 +2,18 @@
 
 `dsh-git-panel` 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.30] - 2026-12-29
+
+### Added
+
+- **`git_panel_log` 可选返回每条提交的变更文件**：新增可选 `includeFiles`（boolean，默认 false）。为 true 时每条提交附 `files`（本次变更路径，按 Git 输出顺序，最多 100 个，超出标 `filesTruncated: true`；merge 无文件列表时返回 `[]`）；与 `file` 过滤组合时只列出该路径的变更，方便 AI 直接回答「最近哪些提交改了什么文件」。
+- `GitService.log(path, limit, file?, includeFiles=false)` 使用 `-z --name-only` + NUL 分隔与提交标记解析，保持 `--no-color --no-show-signature`、只读、不写仓库；变更路径经过控制字符清洗。
+- guidance、工具 schema 与三语 README 同步；测试 216 → 221（默认不附 files、includeFiles 准确列 README/app 变更、file+includeFiles 仅列该文件、单提交 103 个文件截断为 100 并标 filesTruncated、非法字符串 includeFiles 拒绝）。
+- 隔离 DSH 0.3.0-rc.4 实机验收：1440×900 真实仓库，点击可见节点后详情 rect `208–278` 位于视窗 `176–900` 内；滚动 `scrollTop 0→1200` 后详情 rect `180–250` 仍可见，`window.scrollY=0`；再次点击另一个节点后详情文本更新。
+
+### Fixed
+
+- **Git 图谱点击提交后详情不可见**：详情条原来渲染在整棵 SVG（本仓库约 7,222px 高）之后，点击首屏节点后详情实际位于 y≈7,430、视窗（176–813）之外，界面看起来没有反馈。现将详情条移到图谱之前并 `position:sticky; top:0`：点击任意节点立即在可视顶部显示提交主题、SHA/作者/时间和摘取/撤销按钮；滚动浏览时保持可见，再次点击其他节点即更新。
 ## [0.1.29] - 2026-12-24
 
 ### Added

@@ -188,7 +188,7 @@ const STYLE = `
 .dsh-gp-warn { flex:1; display:flex; align-items:center; justify-content:center;
   padding:24px; text-align:center; color:#9a6700; font-size:12px; line-height:1.7; }
 [data-ds-dark-theme] .dsh-gp-warn { color:#d4a72c; }
-.dsh-gp-detail { border-top:1px solid var(--border); padding:6px 10px; font-size:11px;
+.dsh-gp-detail { position:sticky; top:0; z-index:6; border-bottom:1px solid var(--border); padding:6px 10px; font-size:11px;
   background:var(--panel-bg); max-height:96px; overflow:auto; }
 .dsh-gp-col-resize { position:absolute; top:0; height:28px; cursor:col-resize; touch-action:none; z-index:5; }
 .dsh-gp-col-resize::after { content:''; position:absolute; left:2.5px; top:6px; bottom:6px;
@@ -735,16 +735,6 @@ const GraphViewComponent = memo(function GraphViewComponent(props: { graph: Grap
         />
         <span style={{ position: 'absolute', left: labelLeft, top: 8, fontWeight: 600 }}>{t('graph.col.branch')}</span>
       </div>
-      <GraphSvg
-        layout={layout}
-        graph={graph}
-        textX={textX}
-        commitWidth={commitWidth}
-        labelZone={labelZone}
-        graphWidth={graphWidth}
-        height={height}
-        onSelect={onSelect}
-      />
       {selected ? (
         <div className="dsh-gp-detail">
           <div><b>{selected.subject}</b></div>
@@ -761,6 +751,16 @@ const GraphViewComponent = memo(function GraphViewComponent(props: { graph: Grap
           ) : null}
         </div>
       ) : null}
+      <GraphSvg
+        layout={layout}
+        graph={graph}
+        textX={textX}
+        commitWidth={commitWidth}
+        labelZone={labelZone}
+        graphWidth={graphWidth}
+        height={height}
+        onSelect={onSelect}
+      />
     </div>
   )
 })

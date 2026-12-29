@@ -45,7 +45,7 @@ export const GIT_TOOL_GUIDANCE = [
   '用户问「现在改了哪些文件」「当前分支领先/落后多少」「这个文件的 git diff」「最近提交了什么」时，优先使用只读工具：',
   '- git_panel_status({ path })：返回仓库名、当前分支、ahead/behind、按状态统计的变更文件（最多列出 100 个，其余有 truncatedFiles 标记）。',
   '- git_panel_diff({ path, file, scope?, maxChars? })：返回单个已跟踪文件的 diff；scope 可为 head（默认，含暂存+未暂存）/ staged（仅暂存）/ unstaged（仅未暂存）；file 必须是工作区内相对路径。',
-  '- git_panel_log({ path, limit?, file? })：返回最近提交历史（完整/短 hash、作者、日期、主题），limit 默认 10（钳制 1–30），file 为可选工作区相对路径用于过滤该文件历史。',
+  '- git_panel_log({ path, limit?, file?, includeFiles? })：返回最近提交历史（完整/短 hash、作者、日期、主题）；includeFiles=true 时每条附本次变更的 files（最多 100 个，超出 filesTruncated=true）；limit 默认 10（钳制 1–30），file 为可选工作区相对路径用于过滤该文件历史。',
   'path 必须是 DSH 已注册工作区的绝对路径；三个工具都只读，绝不 stage / commit / push / 切换分支。需要写操作请使用 Git 面板或经用户授权的常规命令。',
 ].join('\n')
 
@@ -72,6 +72,12 @@ function readScope(value: unknown): DiffScope {
   if (value === undefined) return 'head'
   if (value === 'head' || value === 'staged' || value === 'unstaged') return value
   throw new Error('scope must be one of: head, staged, unstaged')
+}
+
+function readIncludeFiles(value: unknown): boolean {
+  if (value === undefined) return false
+  if (typeof value !== 'boolean') throw new Error('includeFiles must be a boolean')
+  return value
 }
 
 /** 仅允许工作区相对路径，拒绝绝对路径与 `..`（GitService 还会再校验一次）。 */
@@ -165,7 +171,7 @@ export async function gitFileDiff(service: GitService, path: string, file: strin
 }
 
 /** 只读最近提交日志：可按工作区相对文件过滤，limit 钳制 1–30，空仓库/无历史给出说明。 */
-export async function gitRecentLog(service: GitService, path: string, limitArg: unknown, fileArg?: unknown): Promise<Record<string, unknown>> {
+export async function gitRecentLog(service: GitService, path: string, limitArg: unknown, fileArg?: unknown, includeFilesArg?: unknown): Promise<Record<string, unknown>> {
   const workspace = textArg(path, 'path')
   let relative: string | undefined
   if (fileArg !== undefined) {
@@ -174,7 +180,8 @@ export async function gitRecentLog(service: GitService, path: string, limitArg: 
     relative = raw
   }
   const limit = clampLogLimit(limitArg)
-  const result = await service.log(workspace, limit, relative)
+  const includeFiles = readIncludeFiles(includeFilesArg)
+  const result = await service.log(workspace, limit, relative, includeFiles)
   if (!result.ok) throw new Error(result.error.message)
   const note = result.note ?? (result.commits.length === 0 ? relative === undefined ? 'No commits found.' : 'No commits found for this file.' : undefined)
   return {
@@ -183,6 +190,7 @@ export async function gitRecentLog(service: GitService, path: string, limitArg: 
     detached: result.branch === '',
     ...(relative === undefined ? {} : { file: relative }),
     limit,
+    includeFiles,
     returned: result.commits.length,
     truncated: result.truncated,
     ...(note === undefined ? {} : { note }),
@@ -235,19 +243,20 @@ export function registerGitPanelTools(ctx: Context, service: GitService): () => 
     },
     {
       name: 'git_panel_log',
-      description: 'Read-only recent commit history for a registered DSH workspace via dsh-git-panel, newest first with full/short hash, author, date and subject. Optional workspace-relative file filters to that path; limit is clamped 1-30 (default 10). Never stage, commit, push or checkout.',
+      description: 'Read-only recent commit history for a registered DSH workspace via dsh-git-panel, newest first with full/short hash, author, date and subject. Optional workspace-relative file filters to that path; limit is clamped 1-30 (default 10). Set includeFiles=true to add changed file paths per commit (up to 100, filesTruncated flags more). Never stage, commit, push or checkout.',
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string', description: 'Absolute path of a DSH-registered workspace.' },
           file: { type: 'string', description: 'Optional workspace-relative path to limit history for that file or directory (no absolute prefix or ..).' },
           limit: { type: 'number', description: 'Maximum commits to return (1–30, default 10).' },
+          includeFiles: { type: 'boolean', description: 'When true, each commit includes files changed in that commit (up to 100 paths; filesTruncated=true if more).' },
         },
         required: ['path'],
         additionalProperties: false,
       },
       output: { schema: OUTPUT_SCHEMA, render },
-      execute: (args) => gitRecentLog(service, textArg(args.path, 'path'), args.limit, args.file),
+      execute: (args) => gitRecentLog(service, textArg(args.path, 'path'), args.limit, args.file, args.includeFiles),
     },
   ]
   for (const def of defs) {

@@ -32,6 +32,8 @@ const logGit = (args: string[]) => execFileSync('git', args, { cwd: logRepo, enc
 logGit(['init', '-b', 'main']); logGit(['config', 'user.email', 'test@example.com']); logGit(['config', 'user.name', 'Test User'])
 mkdirSync(join(logRepo, 'src'))
 writeFileSync(join(logRepo, 'src', 'app.ts'), 'v1\n'); writeFileSync(join(logRepo, 'README.md'), 'r1\n')
+mkdirSync(join(logRepo, 'many'))
+for (let i = 0; i < 101; i += 1) writeFileSync(join(logRepo, 'many', `f-${String(i).padStart(3, '0')}.txt`), 'x\n')
 logGit(['add', '-A']); logGit(['commit', '--date=2026-12-01T10:00:00+08:00', '-m', 'feat: initial app'])
 writeFileSync(join(logRepo, 'src', 'app.ts'), 'v2\n'); logGit(['add', '-A']); logGit(['commit', '--date=2026-12-02T11:30:00+08:00', '-m', 'fix: app behavior'])
 writeFileSync(join(logRepo, 'README.md'), 'r2\n'); logGit(['add', '-A']); logGit(['commit', '--date=2026-12-03T09:15:00+08:00', '-m', 'docs: update readme'])
@@ -106,7 +108,7 @@ check('diff 缺失 file 拒绝', ((await rejects(() => gitFileDiff(service, repo
 
 console.log('git_panel_log')
 const log = await defs.get('git_panel_log')!.execute({ path: logRepo }) as Record<string, any>
-check('默认倒序返回 3 条提交且字段完整', log.repo === basename(logRepo) && log.branch === 'main' && log.limit === 10 && log.returned === 3 && log.truncated === false && log.commits.length === 3 && log.commits[0].subject === 'docs: update readme' && log.commits[2].subject === 'feat: initial app' && log.commits[0].hash.length === 40 && log.commits[0].shortHash.length >= 7 && log.commits[0].author === 'Test User' && log.commits[0].email === 'test@example.com' && log.commits[0].date === '2026-12-03T09:15:00+08:00', JSON.stringify(log.commits[0]))
+check('默认倒序返回 3 条提交且字段完整、不附 files', log.repo === basename(logRepo) && log.branch === 'main' && log.limit === 10 && log.includeFiles === false && log.returned === 3 && log.truncated === false && log.commits.length === 3 && log.commits[0].subject === 'docs: update readme' && log.commits[2].subject === 'feat: initial app' && log.commits[0].hash.length === 40 && log.commits[0].shortHash.length >= 7 && log.commits[0].author === 'Test User' && log.commits[0].email === 'test@example.com' && log.commits[0].date === '2026-12-03T09:15:00+08:00' && log.commits[0].files === undefined, JSON.stringify(log.commits[0]))
 const fileLog = await defs.get('git_panel_log')!.execute({ path: logRepo, file: 'src/app.ts' }) as Record<string, any>
 check('file 仅返回该文件历史 2 条', fileLog.file === 'src/app.ts' && fileLog.commits.length === 2 && fileLog.commits.map((c: any) => c.subject).join('|') === 'fix: app behavior|feat: initial app')
 const oneLog = await defs.get('git_panel_log')!.execute({ path: logRepo, limit: 1 }) as Record<string, any>
@@ -118,6 +120,13 @@ check('空仓库返回空列表并提示 No commits yet', emptyLog.commits.lengt
 check('log 拒绝 ../、绝对 file', ((await rejects(() => gitRecentLog(service, logRepo, 10, '../outside.txt'))) ?? '').includes('workspace-relative') && ((await rejects(() => gitRecentLog(service, logRepo, 10, '/etc/passwd'))) ?? '').includes('workspace-relative'))
 check('log 拒绝未注册工作区、缺失 path、空 file', ((await rejects(() => gitRecentLog(service, '/tmp/no-such-ws-daily', 10))) ?? '').includes('registered workspace') && ((await rejects(() => defs.get('git_panel_log')!.execute({}))) ?? '').includes('path must be') && ((await rejects(() => gitRecentLog(service, logRepo, 10, '  '))) ?? '').includes('file must be'))
 check('log output.render 可解析 JSON', (() => { const c = defs.get('git_panel_log')!.output.render({}, log); return c[0]?.type === 'text' && JSON.parse(c[0].text).commits.length === 3 })())
+check('schema 暴露可选 includeFiles boolean', (() => { const props = (defs.get('git_panel_log')!.parameters as { properties?: Record<string, { type?: string }> }).properties; return props?.includeFiles?.type === 'boolean' })())
+const logWithFiles = await defs.get('git_panel_log')!.execute({ path: logRepo, includeFiles: true }) as Record<string, any>
+check('includeFiles=true 每条提交附正确变更文件', logWithFiles.includeFiles === true && JSON.stringify(logWithFiles.commits[0].files) === '["README.md"]' && logWithFiles.commits[0].filesTruncated === false && JSON.stringify(logWithFiles.commits[1].files) === '["src/app.ts"]' && logWithFiles.commits[1].filesTruncated === false, JSON.stringify(logWithFiles.commits.slice(0, 2)))
+const fileLogWithFiles = await gitRecentLog(service, logRepo, 10, 'src/app.ts', true) as Record<string, any>
+check('file 过滤 + includeFiles 仅列该文件变更', fileLogWithFiles.commits.length === 2 && fileLogWithFiles.commits.every((c: any) => JSON.stringify(c.files) === '["src/app.ts"]'), JSON.stringify(fileLogWithFiles.commits))
+check('单提交变更文件超过 100 时截断并标 filesTruncated', logWithFiles.commits[2].files.length === 100 && logWithFiles.commits[2].filesTruncated === true && logWithFiles.commits[2].files.includes('README.md') && logWithFiles.commits[2].files.includes('many/f-000.txt'), JSON.stringify({ n: logWithFiles.commits[2].files.length, flag: logWithFiles.commits[2].filesTruncated }))
+check('includeFiles 非 boolean 被明确拒绝', ((await rejects(() => gitRecentLog(service, logRepo, 10, undefined, 'yes'))) ?? '').includes('includeFiles must be a boolean'))
 
 dispose()
 check('dispose 清理工具与 guidance', defs.size === 0 && guidanceDisposed === true)

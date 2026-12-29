@@ -32,6 +32,20 @@ export interface GitRunner {
 /** 单文件 diff 范围：HEAD↔工作区 / 暂存区 / 未暂存区。 */
 export type DiffScope = 'head' | 'staged' | 'unstaged'
 
+/** 最近提交日志条目；includeFiles 时带变更文件路径（最多 100 条）。 */
+export interface GitLogCommit {
+  hash: string
+  shortHash: string
+  author: string
+  email: string
+  date: string
+  subject: string
+  files?: string[]
+  filesTruncated?: boolean
+}
+
+const MAX_LOG_FILES_PER_COMMIT = 100
+
 /** 单条 git 命令的收集输出上限。 */
 const OUTPUT_CAP_BYTES = 1 << 20
 
@@ -494,8 +508,8 @@ export class GitService {
     return { ok: true, output: run.stdout }
   }
 
-  /** 最近提交日志（只读，按新到旧）：支持 limit 与工作区相对路径 file 过滤。 */
-  async log(path: string, limit: number, file?: string): Promise<{ ok: true; repo: string; branch: string; commits: Array<{ hash: string; shortHash: string; author: string; email: string; date: string; subject: string }>; truncated: boolean; note?: string } | { ok: false; error: GitError }> {
+  /** 最近提交日志（只读，按新到旧）：支持 limit、工作区相对路径 file 过滤及 includeFiles 变更文件列表。 */
+  async log(path: string, limit: number, file?: string, includeFiles = false): Promise<{ ok: true; repo: string; branch: string; commits: GitLogCommit[]; truncated: boolean; note?: string } | { ok: false; error: GitError }> {
     const canonical = await this.requireWorkspace(path)
     const rawFile = file?.trim()
     if (rawFile !== undefined && rawFile !== '' && !safeRelative(rawFile)) {
@@ -503,8 +517,10 @@ export class GitService {
     }
     const pathspec = rawFile === undefined || rawFile === '' ? undefined : rawFile
     // 用 %x00 作字段分隔符（argv 里不出现 NUL），避免提交主题中的控制字符破坏解析。
-    const format = '%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00'
-    const argv = ['log', '--no-color', '--no-show-signature', `--max-count=${limit + 1}`, `--format=${format}`, ...(pathspec === undefined ? [] : ['--', pathspec])]
+    const format = includeFiles
+      ? '%x00__GITLOG_COMMIT__%x00%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00'
+      : '%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00'
+    const argv = ['log', '--no-color', '--no-show-signature', `--max-count=${limit + 1}`, `--format=${format}`, ...(includeFiles ? ['-z', '--name-only'] : []), ...(pathspec === undefined ? [] : ['--', pathspec])]
     const [run, repo, branch] = await Promise.all([this.runner.run(argv, canonical), this.repoName(canonical), this.currentBranch(canonical)])
     if (run.exitCode !== 0) {
       if (/does not have any commits yet|bad default revision 'HEAD'/i.test(run.stderr)) {
@@ -512,11 +528,31 @@ export class GitService {
       }
       return { ok: false, error: { code: 'log-failed', message: run.stderr.trim() || 'git log failed' } }
     }
-    const parsed = run.stdout.split('\u0000\n').filter((record) => record !== '').flatMap((record) => {
-      const [hash, shortHash, author, email, date, subject] = record.split('\u0000')
-      if (!hash || !shortHash) return []
-      return [{ hash: sanitize(hash), shortHash: sanitize(shortHash), author: sanitize(author ?? '').slice(0, 120), email: sanitize(email ?? '').slice(0, 160), date: sanitize(date ?? ''), subject: sanitize(subject ?? '').slice(0, 240) }]
-    })
+    let parsed: GitLogCommit[]
+    if (includeFiles) {
+      const tokens = run.stdout.split('\u0000')
+      parsed = []
+      for (let i = 0; i < tokens.length; i += 1) {
+        if (tokens[i] !== '__GITLOG_COMMIT__') continue
+        const [hash, shortHash, author, email, date, subject] = tokens.slice(i + 1, i + 7)
+        if (!hash || !shortHash) continue
+        const files: string[] = []
+        let j = i + 7
+        while (j < tokens.length && tokens[j] !== '__GITLOG_COMMIT__') {
+          const file = tokens[j].replace(/^\n+/, '')
+          if (file !== '') files.push(sanitize(file))
+          j += 1
+        }
+        parsed.push({ hash: sanitize(hash), shortHash: sanitize(shortHash), author: sanitize(author ?? '').slice(0, 120), email: sanitize(email ?? '').slice(0, 160), date: sanitize(date ?? ''), subject: sanitize(subject ?? '').slice(0, 240), files: files.slice(0, MAX_LOG_FILES_PER_COMMIT), filesTruncated: files.length > MAX_LOG_FILES_PER_COMMIT })
+        i = j - 1
+      }
+    } else {
+      parsed = run.stdout.split('\u0000\n').filter((record) => record !== '').flatMap((record) => {
+        const [hash, shortHash, author, email, date, subject] = record.split('\u0000')
+        if (!hash || !shortHash) return []
+        return [{ hash: sanitize(hash), shortHash: sanitize(shortHash), author: sanitize(author ?? '').slice(0, 120), email: sanitize(email ?? '').slice(0, 160), date: sanitize(date ?? ''), subject: sanitize(subject ?? '').slice(0, 240) }]
+      })
+    }
     const truncated = parsed.length > limit
     const commits = parsed.slice(0, limit)
     const note = commits.length === 0 ? pathspec === undefined ? 'No commits found.' : 'No commits found for this file.' : undefined
